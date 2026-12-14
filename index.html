@@ -52,7 +52,7 @@ body.car #catalog{display:none}body.car .big{min-width:74px;min-height:78px;font
 </section>
 <section id="catalog" class="panel" aria-label="Listado de canales">
  <div class="tabs"><button id="all" class="active">📚 Todos</button><button id="tv">📺 Televisión</button><button id="radio">📻 Radio</button><button id="playlist">📋 Mis listas M3U</button><button id="refresh">↻ Actualizar</button></div>
- <details class="m3u-panel" id="m3uTools"><summary>➕ Añadir lista M3U / M3U8</summary><p class="muted">Importa varias listas M3U, ponles nombre y elige cuál quieres ver. Las listas se guardan en este navegador, no en GitHub.</p><label class="muted" for="m3uFile">Desde archivo</label><input type="file" id="m3uFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain"><div class="toolbar"><input type="url" id="m3uUrl" placeholder="https://ejemplo.com/playlist.m3u" aria-label="Dirección URL M3U"><button id="m3uImport">Importar URL</button></div><div class="toolbar"><label class="muted" for="m3uName">Nombre de la nueva lista</label><input id="m3uName" type="text" maxlength="60" placeholder="Por ejemplo: Deportes"></div><div class="toolbar"><label for="m3uSelect">Lista guardada</label><select id="m3uSelect" aria-label="Elegir lista guardada"><option value="all">Todas las listas</option></select><button id="m3uRename">Renombrar</button><button id="m3uClear">Borrar seleccionada</button></div><div class="toolbar"><button id="m3uUpdate">Actualizar lista</button><button id="m3uBackup">Descargar copia</button><button id="m3uRestore">Restaurar copia</button><input id="m3uRestoreFile" type="file" accept=".json,application/json" style="display:none"></div><p class="muted">Las copias contienen enlaces privados: guárdalas de forma segura. La restauración añade listas, sin reemplazar las existentes.</p><div id="m3uSaved" class="muted"></div><p id="m3uResult" class="muted" aria-live="polite"></p><p class="muted">Las URL deben permitir acceso desde el navegador (CORS). Solo se admiten conexiones HTTPS; algunas emisiones pueden estar bloqueadas o no tener audio reproducible.</p></details>
+ <details class="m3u-panel" id="m3uTools"><summary>➕ Añadir lista M3U / M3U8</summary><p class="muted">Importa varias listas M3U, ponles nombre y elige cuál quieres ver. Las listas se guardan en este navegador, no en GitHub.</p><label class="muted" for="m3uFile">Desde archivo</label><input type="file" id="m3uFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain"><div class="toolbar"><input type="url" id="m3uUrl" placeholder="https://ejemplo.com/playlist.m3u" aria-label="Dirección URL M3U"><button id="m3uImport">Importar URL</button></div><div class="toolbar"><label class="muted" for="m3uName">Nombre de la nueva lista</label><input id="m3uName" type="text" maxlength="60" placeholder="Por ejemplo: Deportes"></div><div class="toolbar"><label for="m3uSelect">Lista guardada</label><select id="m3uSelect" aria-label="Elegir lista guardada"><option value="all">Todas las listas</option></select><button id="m3uRename">Renombrar</button><button id="m3uClear">Borrar seleccionada</button></div><div class="toolbar"><button id="m3uUpdate">Actualizar por URL</button><button id="m3uUpdateFile">Actualizar desde archivo</button><input id="m3uUpdateFileInput" type="file" accept=".m3u,.m3u8,.txt" style="display:none"><button id="m3uBackup">Descargar copia</button><button id="m3uRestore">Restaurar copia</button><input id="m3uRestoreFile" type="file" accept=".json,application/json" style="display:none"></div><p class="muted">Las copias contienen enlaces privados: guárdalas de forma segura. La restauración añade listas, sin reemplazar las existentes.</p><div id="m3uSaved" class="muted"></div><p id="m3uResult" class="muted" aria-live="polite"></p><p class="muted">Las URL deben permitir acceso desde el navegador (CORS). Solo se admiten conexiones HTTPS; algunas emisiones pueden estar bloqueadas o no tener audio reproducible.</p></details>
  <div id="searchline"><input id="search" type="search" placeholder="Buscar canal o emisora..." aria-label="Buscar canal"></div>
  <div class="filters"><select id="category" aria-label="Filtrar canales"><option value="all">Todos los canales</option><option value="fav">★ Favoritos</option><option value="national">Nacionales</option><option value="regional">Autonómicos / locales</option><option value="news">Noticias</option><option value="sports">Deportes</option><option value="music">Música</option></select></div>
  <p class="muted" id="count">Cargando canales...</p>
@@ -371,9 +371,28 @@ $('m3uRestoreFile').onchange=async e=>{
  }catch(err){$('m3uResult').textContent='No se pudo restaurar: '+err.message}
  finally{e.target.value=''}
 };
+let updateFileId=null;
+$('m3uUpdateFile').onclick=()=>{
+ const p=playlists.find(x=>x.id===selectedPlaylist);if(!p){$('m3uResult').textContent='Selecciona una lista concreta.';return}
+ updateFileId=p.id;$('m3uUpdateFileInput').click()
+};
+$('m3uUpdateFileInput').onchange=async e=>{
+ const file=e.target.files?.[0],id=updateFileId;updateFileId=null;if(!file)return;
+ try{
+  if(file.size>2500000)throw Error('Archivo demasiado grande');
+  const content=await file.text();if(/^\s*#EXT-X-/m.test(content)||!/^\s*#EXTM3U\b/i.test(content.replace(/^\uFEFF/,'')))throw Error('No es una lista M3U de canales');
+  const items=parseM3U(content),p=playlists.find(x=>x.id===id);
+  if(!p||!items.length)throw Error('Lista no encontrada o sin canales HTTPS');
+  if(!confirm('Actualizar "'+p.name+'" de '+p.channels.length+' a '+items.length+' canales? Las demás no cambiarán.'))return;
+  const next=playlists.map(x=>x.id===id?{id:x.id,name:x.name,channels:items}:x);
+  if(JSON.stringify(next).length>3500000||!put('playlists_m3u',next))throw Error('No se pudo guardar');
+  playlists=next;refreshPlaylistPicker();load();$('m3uResult').textContent='Lista actualizada desde archivo. Las demás se conservan.';
+ }catch(err){$('m3uResult').textContent='No se pudo actualizar: '+err.message+' (se conserva la lista).'}
+ finally{e.target.value=''}
+};
 $('m3uUpdate').onclick=async()=>{
  const p=playlists.find(x=>x.id===selectedPlaylist);if(!p){$('m3uResult').textContent='Selecciona una lista concreta.';return}
- const source=p.sourceUrl||prompt('URL HTTPS original de esta lista (si se importó desde archivo, vuelve a importarlo):','');
+ const source=p.sourceUrl||prompt('URL HTTPS original de esta lista (también puedes actualizar desde archivo):','');
  if(!source)return;
  const url=safe(source);if(!url){$('m3uResult').textContent='URL HTTPS no válida.';return}
  const b=$('m3uUpdate');b.disabled=true;const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000);
