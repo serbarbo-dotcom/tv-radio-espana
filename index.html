@@ -52,7 +52,7 @@ body.car #catalog{display:none}body.car .big{min-width:74px;min-height:78px;font
 </section>
 <section id="catalog" class="panel" aria-label="Listado de canales">
  <div class="tabs"><button id="all" class="active">📚 Todos</button><button id="tv">📺 Televisión</button><button id="radio">📻 Radio</button><button id="playlist">📋 Mis listas M3U</button><button id="refresh">↻ Actualizar</button></div>
- <details class="m3u-panel" id="m3uTools"><summary>➕ Añadir lista M3U / M3U8</summary><p class="muted">Importa varias listas M3U, ponles nombre y elige cuál quieres ver. Las listas se guardan en este navegador, no en GitHub.</p><label class="muted" for="m3uFile">Desde archivo</label><input type="file" id="m3uFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain"><div class="toolbar"><input type="url" id="m3uUrl" placeholder="https://ejemplo.com/playlist.m3u" aria-label="Dirección URL M3U"><button id="m3uImport">Importar URL</button></div><div class="toolbar"><label class="muted" for="m3uName">Nombre de la nueva lista</label><input id="m3uName" type="text" maxlength="60" placeholder="Por ejemplo: Deportes"></div><div class="toolbar"><label for="m3uSelect">Lista guardada</label><select id="m3uSelect" aria-label="Elegir lista guardada"><option value="all">Todas las listas</option></select><button id="m3uRename">Renombrar</button><button id="m3uClear">Borrar seleccionada</button></div><div id="m3uSaved" class="muted"></div><p id="m3uResult" class="muted" aria-live="polite"></p><p class="muted">Las URL deben permitir acceso desde el navegador (CORS). Solo se admiten conexiones HTTPS; algunas emisiones pueden estar bloqueadas o no tener audio reproducible.</p></details>
+ <details class="m3u-panel" id="m3uTools"><summary>➕ Añadir lista M3U / M3U8</summary><p class="muted">Importa varias listas M3U, ponles nombre y elige cuál quieres ver. Las listas se guardan en este navegador, no en GitHub.</p><label class="muted" for="m3uFile">Desde archivo</label><input type="file" id="m3uFile" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl,text/plain"><div class="toolbar"><input type="url" id="m3uUrl" placeholder="https://ejemplo.com/playlist.m3u" aria-label="Dirección URL M3U"><button id="m3uImport">Importar URL</button></div><div class="toolbar"><label class="muted" for="m3uName">Nombre de la nueva lista</label><input id="m3uName" type="text" maxlength="60" placeholder="Por ejemplo: Deportes"></div><div class="toolbar"><label for="m3uSelect">Lista guardada</label><select id="m3uSelect" aria-label="Elegir lista guardada"><option value="all">Todas las listas</option></select><button id="m3uRename">Renombrar</button><button id="m3uClear">Borrar seleccionada</button></div><div class="toolbar"><button id="m3uUpdate">Actualizar por URL</button><button id="m3uUpdateFile">Actualizar desde archivo</button><input id="m3uUpdateFileInput" type="file" accept=".m3u,.m3u8,.txt" style="display:none"><button id="m3uBackup">Descargar copia</button><button id="m3uRestore">Restaurar copia</button><input id="m3uRestoreFile" type="file" accept=".json,application/json" style="display:none"></div><p class="muted">Las copias contienen enlaces privados: guárdalas de forma segura. La restauración añade listas, sin reemplazar las existentes.</p><div id="m3uSaved" class="muted"></div><p id="m3uResult" class="muted" aria-live="polite"></p><p class="muted">Las URL deben permitir acceso desde el navegador (CORS). Solo se admiten conexiones HTTPS; algunas emisiones pueden estar bloqueadas o no tener audio reproducible.</p></details>
  <div id="searchline"><input id="search" type="search" placeholder="Buscar canal o emisora..." aria-label="Buscar canal"></div>
  <div class="filters"><select id="category" aria-label="Filtrar canales"><option value="all">Todos los canales</option><option value="fav">★ Favoritos</option><option value="national">Nacionales</option><option value="regional">Autonómicos / locales</option><option value="news">Noticias</option><option value="sports">Deportes</option><option value="music">Música</option></select></div>
  <p class="muted" id="count">Cargando canales...</p>
@@ -99,15 +99,16 @@ function parseFeed(data,kind){
   for(const region of(country.ambits||[])){
    for(const item of(region.channels||[])){
     const opts=Array.isArray(item.options)?item.options:[];
-    let playable='';
+    let playable=''; const alternatives=[];
     for(const o of opts){
      const u=safe(o.url);
      if(!u)continue;
-     if(kind==='tv' && /\.m3u8(?:$|\?)/i.test(u)){playable=u;break}
-     if(kind==='radio' && (!/youtube|\.html?(?:$|\?)/i.test(u))){playable=u;break}
+     if(kind==='tv' && /\.m3u8(?:$|\?)/i.test(u)){alternatives.push(u)}
+     if(kind==='radio' && (!/youtube|\.html?(?:$|\?)/i.test(u))){alternatives.push(u)}
     }
+    playable=alternatives[0]||'';
     let web=safe(item.web)||safe(item.url)||'';
-    const ch={name:item.name||'Canal',logo:safe(item.logo),url:playable,web,region:region.name||'',kind};
+    const ch={name:item.name||'Canal',logo:safe(item.logo),url:playable,alternatives:[...new Set(alternatives)],web,region:region.name||'',kind};
     if(ch.url||ch.web)result.push(ch);
    }
   }
@@ -177,34 +178,71 @@ function render(){
   const star=document.createElement('button');star.className='star';star.setAttribute('aria-label','Alternar favorito de '+ch.name);
   const key=ch.kind+'|'+ch.name;star.textContent=fav[key]?'★':'☆';
   star.onclick=()=>{fav[key]=!fav[key];put('favorites',fav);star.textContent=fav[key]?'★':'☆';if(cat==='fav')render()};
-  row.append(img,b,star);holder.append(row);
+  const state=document.createElement('span');state.className='muted';state.textContent=' · '+channelStatus(ch);detail.append(state);
+   const check=document.createElement('button');check.textContent='Probar';check.setAttribute('aria-label','Comprobar enlace de '+ch.name);check.disabled=!safe(ch.url||ch.web);
+   check.onclick=async()=>{check.disabled=true;state.textContent=' · Comprobando…';await checkLink(ch);render()};
+   check.style.fontSize='.75rem';check.style.padding='6px';const actions=document.createElement('div');actions.style.display='grid';actions.style.gap='4px';actions.append(star,check);row.append(img,b,actions);holder.append(row);
  }
 }
-function cleanPlayer(){if(hls){hls.destroy();hls=null}media.pause();media.removeAttribute('src');media.load()}
+const states=new Map(),linkStates=new Map(),stateKey=c=>[c.kind,c.name,c.region,c.url||c.web].join('|');
+function channelStatus(c){return [states.get(stateKey(c)),linkStates.get(stateKey(c))].filter(Boolean).join(' · ')||(c.url?'Sin comprobar':c.externalHttp?'HTTP externo':'Solo web oficial')}
+function mark(c,t){if(c){states.set(stateKey(c),t);render()}}
+async function checkLink(c){
+ const url=safe(c.url||c.web);if(!url)return;
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);
+ try{
+  const r=await fetch(url,{signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+  const type=r.headers.get('content-type')||'';
+  linkStates.set(stateKey(c),!r.ok?'HTTP '+r.status:c.url&&/text\/html/i.test(type)?'Devuelve HTML':'Enlace accesible · audio no probado');
+  if(r.body)await r.body.cancel().catch(()=>{});
+ }catch(e){linkStates.set(stateKey(c),'No comprobable · red/CORS/tiempo')}
+ finally{clearTimeout(timer)}
+}
+let retryTimer=0,stallTimer=0,attempt=0,signalIndex=0,session=0,wantsPlay=false,changing=false,signalURLs=[],progressStart=null,audioStart=0,lastProgress=null;
+function clearRetries(){clearTimeout(retryTimer);clearTimeout(stallTimer);retryTimer=stallTimer=0}
+function resetMedia(){changing=true;if(hls){hls.destroy();hls=null}media.pause();media.removeAttribute('src');media.load();changing=false}
+function cleanPlayer(){const previous=active;wantsPlay=false;session++;clearRetries();resetMedia();active=null;if(previous)mark(previous,'Detenido')}
+function retry(reason){
+ if(!active||!wantsPlay||changing||retryTimer)return;
+ clearTimeout(stallTimer);stallTimer=0;
+ if(attempt>=3&&signalIndex+1>=signalURLs.length){wantsPlay=false;session++;resetMedia();status.textContent='Sin señal tras los reintentos';mark(active,'Error de reproducción');return}
+ if(signalIndex+1<signalURLs.length){signalIndex++;attempt=0}else attempt++;
+ const token=++session;status.textContent='Reconectando… '+reason;mark(active,'Reconectando');
+ retryTimer=setTimeout(()=>{retryTimer=0;if(token===session&&wantsPlay)startSignal()},Math.min(8000,1000*Math.pow(2,attempt)));
+}
+function monitorStall(){if(!wantsPlay||changing||stallTimer||retryTimer)return;stallTimer=setTimeout(()=>{stallTimer=0;retry('espera de señal')},15000)}
+function startSignal(){
+ const token=++session;clearRetries();resetMedia();if(!active||!wantsPlay)return;
+ const url=signalURLs[signalIndex];progressStart=null;lastProgress=null;audioStart=Number(media.webkitAudioDecodedByteCount)||0;
+ status.textContent='Conectando…'+(signalIndex?' señal alternativa '+(signalIndex+1):'');mark(active,'Conectando');
+ const isHls=/\.m3u8(?:$|\?)/i.test(url);
+ const play=()=>{if(token!==session||!wantsPlay)return;media.play().catch(e=>{if(token!==session||!wantsPlay)return;if(e.name==='NotAllowedError'){wantsPlay=false;clearRetries();status.textContent='Pulsa ▶ para iniciar'}else if(e.name!=='AbortError')retry('error de reproducción')})};
+ if(isHls&&media.canPlayType('application/vnd.apple.mpegurl')){media.src=url;play()}
+ else if(isHls&&window.Hls&&Hls.isSupported()){
+  hls=new Hls({enableWorker:true,maxBufferLength:15});hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal&&token===session)retry('error HLS')});
+  hls.loadSource(url);hls.attachMedia(media);play();
+ }else{media.src=url;play()}
+ monitorStall();
+}
 function listen(c){
  if(!c.url){if(c.web)window.open(c.web,'_blank','noopener,noreferrer');return}
- cleanPlayer();active=c;status.textContent='Conectando...';$('actual').textContent=c.name;$('currentLogo').src=c.logo||'icon.svg';
- history=[{name:c.name,url:c.url,logo:c.logo,kind:c.kind,region:c.region}].concat(history.filter(x=>x.url!==c.url)).slice(0,30);
- put('history',history);put('last',history[0]);
- const isHls=/\.m3u8(?:$|\?)/i.test(c.url);
- if(isHls&&media.canPlayType('application/vnd.apple.mpegurl')){media.src=c.url}
- else if(isHls&&window.Hls&&Hls.isSupported()){
-  hls=new Hls({enableWorker:true,maxBufferLength:15});hls.loadSource(c.url);hls.attachMedia(media);
-  hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal){status.textContent='La emisión no está disponible o está restringida';}});
- }else{media.src=c.url}
- media.play().then(()=>{status.textContent='● EN DIRECTO'}).catch(()=>{status.textContent='Pulsa ▶ para iniciar o comprueba la emisión'});
- if('mediaSession' in navigator){
-  try{navigator.mediaSession.metadata=new MediaMetadata({title:c.name,artist:'TV Radio España',artwork:c.logo?[{src:c.logo}]:[]});
-  navigator.mediaSession.setActionHandler('play',()=>media.play());
-  navigator.mediaSession.setActionHandler('pause',()=>media.pause());
-  navigator.mediaSession.setActionHandler('stop',()=>cleanPlayer());
-  }catch(e){}
- }
+ cleanPlayer();active=c;wantsPlay=true;signalIndex=attempt=0;
+ signalURLs=[...new Set([c.url,...(Array.isArray(c.alternatives)?c.alternatives:[])].map(safe).filter(Boolean))];
+ if(!signalURLs.length){wantsPlay=false;status.textContent='Sin señal HTTPS';return}
+ $('actual').textContent=c.name;$('currentLogo').src=c.logo||'icon.svg';
+ history=[{name:c.name,url:c.url,alternatives:c.alternatives||[],logo:c.logo,kind:c.kind,region:c.region}].concat(history.filter(x=>x.url!==c.url)).slice(0,30);
+ put('history',history);put('last',history[0]);startSignal();
+ if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:c.name,artist:'TV Radio España',artwork:c.logo?[{src:c.logo}]:[]});navigator.mediaSession.setActionHandler('play',resumePlayback);navigator.mediaSession.setActionHandler('pause',pausePlayback);navigator.mediaSession.setActionHandler('stop',cleanPlayer)}catch(e){}}
 }
-media.addEventListener('playing',()=>{status.textContent='● EN DIRECTO';$('play').textContent='Ⅱ'});
-media.addEventListener('pause',()=>{$('play').textContent='▶';if(active)status.textContent='Pausado'});
-media.addEventListener('error',()=>{status.textContent='Error de señal: prueba otra emisión o la web oficial'});
-$('play').onclick=()=>{if(!active){const last=get('last',null);if(last)listen(last);return}if(media.paused)media.play().catch(()=>msg('No se pudo reanudar'));else media.pause()};
+function pausePlayback(){wantsPlay=false;session++;clearRetries();media.pause();status.textContent='Pausado';$('play').textContent='▶';mark(active,'Pausado')}
+function resumePlayback(){if(!active){const last=get('last',null);if(last)listen(last);return}wantsPlay=true;attempt=0;startSignal()}
+media.addEventListener('playing',()=>{if(changing||!wantsPlay||retryTimer)return;status.textContent='● EN DIRECTO';$('play').textContent='Ⅱ';mark(active,'Reproducción iniciada · audio sin confirmar')});
+media.addEventListener('timeupdate',()=>{if(!active||!wantsPlay||media.paused||changing||retryTimer)return;const now=media.currentTime;if(lastProgress!==null&&now<=lastProgress)return;lastProgress=now;clearTimeout(stallTimer);stallTimer=0;monitorStall();if(progressStart===null||now<progressStart){progressStart=now;return}if(now>progressStart+2){const audio=Number(media.webkitAudioDecodedByteCount)||0;const label=audio>audioStart?'Audio decodificado':'Reproducción en curso · audio sin confirmar';if(states.get(stateKey(active))!==label)mark(active,label);if(now>progressStart+30)attempt=0}});
+media.addEventListener('waiting',monitorStall);media.addEventListener('stalled',monitorStall);
+media.addEventListener('ended',()=>{if(wantsPlay)retry('fin de señal')});
+media.addEventListener('pause',()=>{$('play').textContent='▶';if(active&&!wantsPlay)status.textContent='Pausado'});
+media.addEventListener('error',()=>{if(wantsPlay&&!changing)retry('error de señal')});
+$('play').onclick=()=>{if(!active||!wantsPlay)resumePlayback();else pausePlayback()};
 $('stop').onclick=()=>{cleanPlayer();status.textContent='Detenido';$('play').textContent='▶'};
 function adjacent(delta){if(!visible.length)return;let i=visible.findIndex(x=>active&&x.url&&x.url===active.url);for(let z=0;z<visible.length;z++){i=(i+delta+visible.length)%visible.length;if(visible[i].url){listen(visible[i]);return}}msg('No hay emisora compatible en este filtro')}
 $('prev').onclick=()=>adjacent(-1);$('next').onclick=()=>adjacent(1);
@@ -253,12 +291,12 @@ function refreshPlaylistPicker(){
  sel.value=selectedPlaylist;
  $('m3uSaved').textContent=playlists.length+' listas guardadas · '+myChannels().length+' canales M3U';
 }
-function savePlaylist(items,defaultName){
+function savePlaylist(items,defaultName,sourceUrl=''){
  if(!items.length)throw Error('No se encontraron enlaces HTTPS compatibles en la lista.');
  const name=($('m3uName').value.trim()||defaultName||'Lista M3U').slice(0,60);
  if(playlists.length>=20)throw Error('Máximo 20 listas. Borra una antigua.');
  const id='lista-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
- const next=[...playlists,{id,name,channels:items}];
+ const next=[...playlists,{id,name,channels:items,...(sourceUrl?{sourceUrl}: {})}];
  if(JSON.stringify(next).length>3500000)throw Error('Has alcanzado el límite de almacenamiento para las listas. Prueba con listas más pequeñas.');
  if(!put('playlists_m3u',next))throw Error('No se pudo guardar: almacenamiento del navegador lleno o desactivado.');
  playlists=next;selectedPlaylist=id;refreshPlaylistPicker();
@@ -287,7 +325,8 @@ $('m3uFile').addEventListener('change',async e=>{
  const file=e.target.files?.[0];if(!file)return;
  try{
   if(file.size>2500000)throw Error('Archivo demasiado grande (máximo 2,5 MB).');
-  savePlaylist(parseM3U(await file.text()),file.name.replace(/\.m3u8?$/i,''));
+  const content=await file.text();if(/^\s*#EXT-X-/m.test(content))throw Error('El archivo es un flujo HLS, no una lista de canales');
+   savePlaylist(parseM3U(content),file.name.replace(/\.m3u8?$/i,''));
  }catch(err){$('m3uResult').textContent='No se pudo importar: '+err.message}
  e.target.value='';
 });
@@ -302,10 +341,73 @@ $('m3uImport').onclick=async()=>{
   if(len>2500000)throw Error('Archivo demasiado grande');
   const content=await response.text();
   if(content.length>2500000)throw Error('Archivo demasiado grande');
-  if(/^\s*#EXT-X-/m.test(content)&&!/^\s*#EXTINF:[^\r\n]*,/m.test(content))throw Error('La URL es un único flujo HLS, no una lista de canales.');
-  savePlaylist(parseM3U(content),new URL(url).pathname.split('/').pop().replace(/\.m3u8?$/i,'')||'Lista URL');
+  if(/^\s*#EXT-X-/m.test(content))throw Error('La URL es un único flujo HLS, no una lista de canales.');
+  savePlaylist(parseM3U(content),new URL(url).pathname.split('/').pop().replace(/\.m3u8?$/i,'')||'Lista URL',url);
  }catch(err){$('m3uResult').textContent='No se pudo importar. Comprueba el enlace y que el servidor permita CORS. '+err.message}
  finally{b.disabled=false}
+};
+$('m3uBackup').onclick=()=>{
+ const file=new Blob([JSON.stringify({version:1,playlists},null,2)],{type:'application/json'});
+ const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='tv-radio-espana-m3u-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ $('m3uResult').textContent='Copia preparada.';
+};
+$('m3uRestore').onclick=()=>$('m3uRestoreFile').click();
+$('m3uRestoreFile').onchange=async e=>{
+ const file=e.target.files?.[0];if(!file)return;
+ try{
+  if(file.size>7000000)throw Error('Copia demasiado grande');
+  const data=JSON.parse(await file.text());if(data.version!==1||!Array.isArray(data.playlists))throw Error('Formato no válido');
+  const next=[...playlists];
+  for(const p of data.playlists){
+   if(!p||typeof p.name!=='string'||!Array.isArray(p.channels)||!p.channels.length||p.channels.length>1200)throw Error('Lista no válida');
+   const channels=p.channels.map(c=>{const url=safe(c?.url);if(!url)throw Error('Enlace no HTTPS');return {name:String(c.name||'Canal').slice(0,200),url,logo:safe(c.logo),region:String(c.region||'Mi lista').slice(0,200),web:'',kind:'m3u'}});
+   if(next.some(x=>x.name===p.name&&JSON.stringify(x.channels.map(c=>c.url))===JSON.stringify(channels.map(c=>c.url))))continue;
+   const id='restaurada-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+   next.push({id,name:p.name.slice(0,60),channels,...(safe(p.sourceUrl)?{sourceUrl:safe(p.sourceUrl)}:{})});
+  }
+  if(next.length>20||JSON.stringify(next).length>3500000)throw Error('Límite de almacenamiento');
+  if(!put('playlists_m3u',next))throw Error('No se pudo guardar');
+  const added=next.length-playlists.length;playlists=next;refreshPlaylistPicker();load();$('m3uResult').textContent=added+' listas recuperadas. Las anteriores se conservan.';
+ }catch(err){$('m3uResult').textContent='No se pudo restaurar: '+err.message}
+ finally{e.target.value=''}
+};
+let updateFileId=null;
+$('m3uUpdateFile').onclick=()=>{
+ const p=playlists.find(x=>x.id===selectedPlaylist);if(!p){$('m3uResult').textContent='Selecciona una lista concreta.';return}
+ updateFileId=p.id;$('m3uUpdateFileInput').click()
+};
+$('m3uUpdateFileInput').onchange=async e=>{
+ const file=e.target.files?.[0],id=updateFileId;updateFileId=null;if(!file)return;
+ try{
+  if(file.size>2500000)throw Error('Archivo demasiado grande');
+  const content=await file.text();if(/^\s*#EXT-X-/m.test(content)||!/^\s*#EXTM3U\b/i.test(content.replace(/^\uFEFF/,'')))throw Error('No es una lista M3U de canales');
+  const items=parseM3U(content),p=playlists.find(x=>x.id===id);
+  if(!p||!items.length)throw Error('Lista no encontrada o sin canales HTTPS');
+  if(!confirm('Actualizar "'+p.name+'" de '+p.channels.length+' a '+items.length+' canales? Las demás no cambiarán.'))return;
+  const next=playlists.map(x=>x.id===id?{...x,channels:items}:x);
+  if(JSON.stringify(next).length>3500000||!put('playlists_m3u',next))throw Error('No se pudo guardar');
+  playlists=next;refreshPlaylistPicker();load();$('m3uResult').textContent='Lista actualizada desde archivo. Las demás se conservan.';
+ }catch(err){$('m3uResult').textContent='No se pudo actualizar: '+err.message+' (se conserva la lista).'}
+ finally{e.target.value=''}
+};
+$('m3uUpdate').onclick=async()=>{
+ const p=playlists.find(x=>x.id===selectedPlaylist);if(!p){$('m3uResult').textContent='Selecciona una lista concreta.';return}
+ const source=p.sourceUrl||prompt('URL HTTPS original de esta lista (también puedes actualizar desde archivo):','');
+ if(!source)return;
+ const url=safe(source);if(!url){$('m3uResult').textContent='URL HTTPS no válida.';return}
+ const b=$('m3uUpdate');b.disabled=true;const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000);
+ try{
+  const r=await fetch(url,{cache:'no-store',credentials:'omit',signal:ctrl.signal});if(!r.ok)throw Error('HTTP '+r.status);
+  if(Number(r.headers.get('content-length')||0)>2500000)throw Error('Lista demasiado grande');
+  const content=await r.text();if(/^\s*#EXT-X-/m.test(content)||!/^\s*#EXTM3U\b/i.test(content.replace(/^\uFEFF/,'')))throw Error('No es una lista M3U de canales');
+  const items=parseM3U(content);if(!items.length)throw Error('No hay canales HTTPS');
+  if(!playlists.some(x=>x.id===p.id))throw Error('La lista ya no existe');
+  if(!confirm('Actualizar "'+p.name+'" de '+p.channels.length+' a '+items.length+' canales? Las demás listas no cambiarán.'))return;
+  const next=playlists.map(x=>x.id===p.id?{...x,channels:items,sourceUrl:url}:x);
+  if(JSON.stringify(next).length>3500000||!put('playlists_m3u',next))throw Error('No se pudo guardar');
+  playlists=next;refreshPlaylistPicker();load();$('m3uResult').textContent='Lista actualizada. Las demás se conservan.';
+ }catch(err){$('m3uResult').textContent='No se pudo actualizar: '+err.message+' (se conserva la lista).'}
+ finally{clearTimeout(timer);b.disabled=false}
 };
 $('m3uClear').onclick=()=>{
  if(selectedPlaylist==='all'){$('m3uResult').textContent='Selecciona una lista concreta para borrarla; las demás se conservarán.';return}
