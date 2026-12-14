@@ -198,10 +198,10 @@ async function checkLink(c){
  }catch(e){linkStates.set(stateKey(c),'No comprobable · red/CORS/tiempo')}
  finally{clearTimeout(timer)}
 }
-let retryTimer=0,stallTimer=0,attempt=0,signalIndex=0,session=0,wantsPlay=false,changing=false,signalURLs=[],progressStart=null,audioStart=0;
+let retryTimer=0,stallTimer=0,attempt=0,signalIndex=0,session=0,wantsPlay=false,changing=false,signalURLs=[],progressStart=null,audioStart=0,lastProgress=null;
 function clearRetries(){clearTimeout(retryTimer);clearTimeout(stallTimer);retryTimer=stallTimer=0}
 function resetMedia(){changing=true;if(hls){hls.destroy();hls=null}media.pause();media.removeAttribute('src');media.load();changing=false}
-function cleanPlayer(){wantsPlay=false;session++;clearRetries();resetMedia();active=null}
+function cleanPlayer(){const previous=active;wantsPlay=false;session++;clearRetries();resetMedia();active=null;if(previous)mark(previous,'Detenido')}
 function retry(reason){
  if(!active||!wantsPlay||changing||retryTimer)return;
  clearTimeout(stallTimer);stallTimer=0;
@@ -210,17 +210,17 @@ function retry(reason){
  const token=++session;status.textContent='Reconectando… '+reason;mark(active,'Reconectando');
  retryTimer=setTimeout(()=>{retryTimer=0;if(token===session&&wantsPlay)startSignal()},Math.min(8000,1000*Math.pow(2,attempt)));
 }
-function monitorStall(){if(!wantsPlay||changing||stallTimer)return;stallTimer=setTimeout(()=>{stallTimer=0;retry('espera de señal')},15000)}
+function monitorStall(){if(!wantsPlay||changing||stallTimer||retryTimer)return;stallTimer=setTimeout(()=>{stallTimer=0;retry('espera de señal')},15000)}
 function startSignal(){
  const token=++session;clearRetries();resetMedia();if(!active||!wantsPlay)return;
- const url=signalURLs[signalIndex];progressStart=null;audioStart=Number(media.webkitAudioDecodedByteCount)||0;
+ const url=signalURLs[signalIndex];progressStart=null;lastProgress=null;audioStart=Number(media.webkitAudioDecodedByteCount)||0;
  status.textContent='Conectando…'+(signalIndex?' señal alternativa '+(signalIndex+1):'');mark(active,'Conectando');
  const isHls=/\.m3u8(?:$|\?)/i.test(url);
  const play=()=>{if(token!==session||!wantsPlay)return;media.play().catch(e=>{if(token!==session||!wantsPlay)return;if(e.name==='NotAllowedError'){wantsPlay=false;clearRetries();status.textContent='Pulsa ▶ para iniciar'}else if(e.name!=='AbortError')retry('error de reproducción')})};
  if(isHls&&media.canPlayType('application/vnd.apple.mpegurl')){media.src=url;play()}
  else if(isHls&&window.Hls&&Hls.isSupported()){
   hls=new Hls({enableWorker:true,maxBufferLength:15});hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal&&token===session)retry('error HLS')});
-  hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(token===session)play()});hls.loadSource(url);hls.attachMedia(media);
+  hls.loadSource(url);hls.attachMedia(media);play();
  }else{media.src=url;play()}
  monitorStall();
 }
@@ -234,10 +234,10 @@ function listen(c){
  put('history',history);put('last',history[0]);startSignal();
  if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:c.name,artist:'TV Radio España',artwork:c.logo?[{src:c.logo}]:[]});navigator.mediaSession.setActionHandler('play',resumePlayback);navigator.mediaSession.setActionHandler('pause',pausePlayback);navigator.mediaSession.setActionHandler('stop',cleanPlayer)}catch(e){}}
 }
-function pausePlayback(){wantsPlay=false;session++;clearRetries();media.pause();status.textContent='Pausado';$('play').textContent='▶'}
+function pausePlayback(){wantsPlay=false;session++;clearRetries();media.pause();status.textContent='Pausado';$('play').textContent='▶';mark(active,'Pausado')}
 function resumePlayback(){if(!active){const last=get('last',null);if(last)listen(last);return}wantsPlay=true;attempt=0;startSignal()}
-media.addEventListener('playing',()=>{if(changing||!wantsPlay)return;clearTimeout(stallTimer);stallTimer=0;status.textContent='● EN DIRECTO';$('play').textContent='Ⅱ';mark(active,'Reproducción iniciada · audio sin confirmar')});
-media.addEventListener('timeupdate',()=>{if(!active||!wantsPlay||media.paused||changing)return;if(progressStart===null){progressStart=media.currentTime;return}if(media.currentTime>progressStart+2){clearTimeout(stallTimer);stallTimer=0;const audio=Number(media.webkitAudioDecodedByteCount)||0;const label=audio>audioStart?'Audio decodificado':'Reproducción en curso · audio sin confirmar';if(states.get(stateKey(active))!==label)mark(active,label)}});
+media.addEventListener('playing',()=>{if(changing||!wantsPlay||retryTimer)return;status.textContent='● EN DIRECTO';$('play').textContent='Ⅱ';mark(active,'Reproducción iniciada · audio sin confirmar')});
+media.addEventListener('timeupdate',()=>{if(!active||!wantsPlay||media.paused||changing||retryTimer)return;const now=media.currentTime;if(lastProgress!==null&&now<=lastProgress)return;lastProgress=now;clearTimeout(stallTimer);stallTimer=0;monitorStall();if(progressStart===null||now<progressStart){progressStart=now;return}if(now>progressStart+2){const audio=Number(media.webkitAudioDecodedByteCount)||0;const label=audio>audioStart?'Audio decodificado':'Reproducción en curso · audio sin confirmar';if(states.get(stateKey(active))!==label)mark(active,label);if(now>progressStart+30)attempt=0}});
 media.addEventListener('waiting',monitorStall);media.addEventListener('stalled',monitorStall);
 media.addEventListener('ended',()=>{if(wantsPlay)retry('fin de señal')});
 media.addEventListener('pause',()=>{$('play').textContent='▶';if(active&&!wantsPlay)status.textContent='Pausado'});
@@ -384,7 +384,7 @@ $('m3uUpdateFileInput').onchange=async e=>{
   const items=parseM3U(content),p=playlists.find(x=>x.id===id);
   if(!p||!items.length)throw Error('Lista no encontrada o sin canales HTTPS');
   if(!confirm('Actualizar "'+p.name+'" de '+p.channels.length+' a '+items.length+' canales? Las demás no cambiarán.'))return;
-  const next=playlists.map(x=>x.id===id?{id:x.id,name:x.name,channels:items}:x);
+  const next=playlists.map(x=>x.id===id?{...x,channels:items}:x);
   if(JSON.stringify(next).length>3500000||!put('playlists_m3u',next))throw Error('No se pudo guardar');
   playlists=next;refreshPlaylistPicker();load();$('m3uResult').textContent='Lista actualizada desde archivo. Las demás se conservan.';
  }catch(err){$('m3uResult').textContent='No se pudo actualizar: '+err.message+' (se conserva la lista).'}
