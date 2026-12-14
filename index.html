@@ -181,11 +181,11 @@ function render(){
   const state=document.createElement('span');state.className='muted';state.textContent=' · '+channelStatus(ch);detail.append(state);
    const check=document.createElement('button');check.textContent='Probar';check.setAttribute('aria-label','Comprobar enlace de '+ch.name);check.disabled=!safe(ch.url||ch.web);
    check.onclick=async()=>{check.disabled=true;state.textContent=' · Comprobando…';await checkLink(ch);render()};
-   row.append(img,b,star,check);holder.append(row);
+   check.style.fontSize='.75rem';check.style.padding='6px';const actions=document.createElement('div');actions.style.display='grid';actions.style.gap='4px';actions.append(star,check);row.append(img,b,actions);holder.append(row);
  }
 }
-const states=new Map(),stateKey=c=>c.url||c.web||c.name;
-function channelStatus(c){return states.get(stateKey(c))||(c.url?'Sin comprobar':c.externalHttp?'HTTP externo':'Solo web oficial')}
+const states=new Map(),linkStates=new Map(),stateKey=c=>[c.kind,c.name,c.region,c.url||c.web].join('|');
+function channelStatus(c){return [states.get(stateKey(c)),linkStates.get(stateKey(c))].filter(Boolean).join(' · ')||(c.url?'Sin comprobar':c.externalHttp?'HTTP externo':'Solo web oficial')}
 function mark(c,t){if(c){states.set(stateKey(c),t);render()}}
 async function checkLink(c){
  const url=safe(c.url||c.web);if(!url)return;
@@ -193,9 +193,9 @@ async function checkLink(c){
  try{
   const r=await fetch(url,{signal:ctrl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
   const type=r.headers.get('content-type')||'';
-  states.set(stateKey(c),!r.ok?'HTTP '+r.status:c.url&&/text\/html/i.test(type)?'Devuelve HTML':'Enlace accesible · audio no probado');
-  if(r.body)await r.body.cancel();
- }catch(e){states.set(stateKey(c),'No comprobable · red/CORS/tiempo')}
+  linkStates.set(stateKey(c),!r.ok?'HTTP '+r.status:c.url&&/text\/html/i.test(type)?'Devuelve HTML':'Enlace accesible · audio no probado');
+  if(r.body)await r.body.cancel().catch(()=>{});
+ }catch(e){linkStates.set(stateKey(c),'No comprobable · red/CORS/tiempo')}
  finally{clearTimeout(timer)}
 }
 let retryTimer=0,stallTimer=0,attempt=0,signalIndex=0,session=0,wantsPlay=false,changing=false,signalURLs=[],progressStart=null,audioStart=0;
@@ -214,7 +214,7 @@ function monitorStall(){if(!wantsPlay||changing||stallTimer)return;stallTimer=se
 function startSignal(){
  const token=++session;clearRetries();resetMedia();if(!active||!wantsPlay)return;
  const url=signalURLs[signalIndex];progressStart=null;audioStart=Number(media.webkitAudioDecodedByteCount)||0;
- status.textContent='Conectando…';mark(active,'Conectando');
+ status.textContent='Conectando…'+(signalIndex?' señal alternativa '+(signalIndex+1):'');mark(active,'Conectando');
  const isHls=/\.m3u8(?:$|\?)/i.test(url);
  const play=()=>{if(token!==session||!wantsPlay)return;media.play().catch(e=>{if(token!==session||!wantsPlay)return;if(e.name==='NotAllowedError'){wantsPlay=false;clearRetries();status.textContent='Pulsa ▶ para iniciar'}else if(e.name!=='AbortError')retry('error de reproducción')})};
  if(isHls&&media.canPlayType('application/vnd.apple.mpegurl')){media.src=url;play()}
